@@ -3,10 +3,12 @@
     "youtube_pm": {
       "initialized": true,
       "seen_ids": [
+        "5qwD52mPavY",
         "L4UMpV5eVfQ",
         "U-Z7UexqEJ4"
       ],
-      "active_live_id": null
+      "active_live_id": "5qwD52mPavY",
+      "pending_live_ids": []
     },
     "limbus": {
       "initialized": true,
@@ -49,7 +51,8 @@
         "2122645930507690006",
         "2123702898827939857"
       ],
-      "active_live_id": null
+      "active_live_id": null,
+      "pending_live_ids": []
     },
     "projmoon": {
       "initialized": true,
@@ -76,7 +79,8 @@
         "1460891056216567810",
         "2123334490944926128"
       ],
-      "active_live_id": null
+      "active_live_id": null,
+      "pending_live_ids": []
     },
     "hhpp": {
       "initialized": true,
@@ -105,7 +109,8 @@
         "2118681816404230507"
       ],
       "active_live_id": null,
-      "epoch": 3
+      "epoch": 3,
+      "pending_live_ids": []
     },
     "static_panda_tl": {
       "initialized": true,
@@ -119,7 +124,8 @@
         "2125092176757666235"
       ],
       "active_live_id": null,
-      "epoch": 1
+      "epoch": 1,
+      "pending_live_ids": []
     }
   }
 }
