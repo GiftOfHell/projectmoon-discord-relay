@@ -175,16 +175,31 @@ def process_youtube_live(
 ) -> int:
     source_id = source["id"]
     handle = source["handle"]
-    live = check_live(handle, source.get("channel_id"))
+    result = check_live(
+        handle,
+        source.get("channel_id"),
+        pending_ids=state.get_pending_lives(source_id),
+    )
+    live = result.get("live")
+    upcoming = list(result.get("upcoming") or [])
+
+    # Track scheduled livestreams only (premieres already filtered out).
+    pending = [u["video_id"] for u in upcoming if u.get("video_id")]
+    if live and live.get("video_id") in pending:
+        pending = [vid for vid in pending if vid != live["video_id"]]
+    state.set_pending_lives(source_id, pending)
+    if pending:
+        print(f"[{source_id}] watching upcoming livestreams: {', '.join(pending)}")
 
     if not state.is_initialized(source_id):
         state.set_active_live(source_id, live["video_id"] if live else None)
-        if live:
+        if live and live.get("video_id"):
             state.remember_ids(source_id, [live["video_id"]])
         state.mark_initialized(source_id)
         print(
             f"[{source_id}] initialized "
-            f"(live={live['video_id'] if live else 'no'}; no send)"
+            f"(live={live['video_id'] if live else 'no'}; "
+            f"upcoming={len(pending)}; no send)"
         )
         return 0
 
@@ -204,6 +219,11 @@ def process_youtube_live(
         return 0
 
     print(f"[{source_id}] LIVE {video_id}: {live.get('title')!r}")
+    # Claim before send to avoid double-post on overlapping runners.
+    state.remember_ids(source_id, [video_id])
+    state.set_active_live(source_id, video_id)
+    state.save()
+
     delivered = send_to_webhooks(
         source,
         source_id=source_id,
@@ -212,8 +232,6 @@ def process_youtube_live(
         username="YouTube Live",
         dry_run=dry_run,
     )
-    state.remember_ids(source_id, [video_id])
-    state.set_active_live(source_id, video_id)
     return 0 if dry_run else (1 if delivered else 0)
 
 

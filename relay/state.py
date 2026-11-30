@@ -46,9 +46,12 @@ class StateStore:
                 "initialized": False,
                 "seen_ids": [],
                 "active_live_id": None,
+                "pending_live_ids": [],
                 "epoch": 1,
             }
-        return sources[source_id]
+        bucket = sources[source_id]
+        bucket.setdefault("pending_live_ids", [])
+        return bucket
 
     def is_initialized(self, source_id: str, epoch: int = 1) -> bool:
         bucket = self.source(source_id)
@@ -80,3 +83,19 @@ class StateStore:
 
     def set_active_live(self, source_id: str, video_id: str | None) -> None:
         self.source(source_id)["active_live_id"] = video_id
+
+    def get_pending_lives(self, source_id: str) -> list[str]:
+        return list(self.source(source_id).get("pending_live_ids") or [])
+
+    def set_pending_lives(self, source_id: str, ids: list[str]) -> None:
+        # Keep newest first, cap to avoid unbounded growth.
+        merged: list[str] = []
+        seen: set[str] = set()
+        for item in ids:
+            if not item or item in seen:
+                continue
+            seen.add(item)
+            merged.append(item)
+            if len(merged) >= 20:
+                break
+        self.source(source_id)["pending_live_ids"] = merged

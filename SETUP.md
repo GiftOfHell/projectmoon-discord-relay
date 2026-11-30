@@ -198,7 +198,7 @@ Content-Type: application/json
 ## Шаг 7. Проверка «в бою»
 
 1. Дождись нового поста Limbus / ProjMoon / HHPP — должен появиться embed в нужном канале.  
-2. YouTube: уведомление уйдёт **только когда канал реально в эфире** (`/@projectmoonofficial/live`). Обычные видео и премьеры без live — игнор.  
+2. YouTube: уведомление уйдёт **только когда канал реально в эфире**. Анонс/waiting room заранее запоминается, пост — в момент go-live. Премьеры видео (`isLiveContent=false`) игнор. Детект: `theystill.live` + Innertube WEB (без API key).  
 3. Один и тот же эфир не дублируется. Новый эфир после окончания предыдущего — снова уведомит.
 
 ---
@@ -244,7 +244,7 @@ git push
 | X: Failed to fetch @handle | Временный даун FxTwitter. Подожди / смотри логи. В `config.json` уже есть запасные `fxtwitter_hosts` / `rss_hosts` |
 | Посты дублируются | Не удаляй `data/state.json` без нужды; не делай `git reset` этого файла |
 | Задержка > 2–3 мин | Работает ли cron-job.org? Смотри историю job |
-| YouTube не ловит эфир | Открой `youtube.com/@projectmoonofficial/live` в браузере — страница должна показывать live. Парсер ищет `isLiveNow` |
+| YouTube не ловит эфир | Проверь `https://theystill.live/yt/projectmoonofficial` (JSON `live:true`). В логах Actions ищи `[youtube_pm] LIVE` / `not live` / `watching upcoming` |
 | Git push state failed | У ветки `main` не должно быть запрета на push от `github-actions` |
 
 ---
