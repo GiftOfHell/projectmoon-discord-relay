@@ -8,7 +8,8 @@
         "U-Z7UexqEJ4"
       ],
       "active_live_id": null,
-      "pending_live_ids": []
+      "pending_live_ids": [],
+      "steam_image_ids": []
     },
     "limbus": {
       "initialized": true,
@@ -53,7 +54,8 @@
         "2123702898827939857"
       ],
       "active_live_id": null,
-      "pending_live_ids": []
+      "pending_live_ids": [],
+      "steam_image_ids": []
     },
     "projmoon": {
       "initialized": true,
@@ -81,7 +83,8 @@
         "2123334490944926128"
       ],
       "active_live_id": null,
-      "pending_live_ids": []
+      "pending_live_ids": [],
+      "steam_image_ids": []
     },
     "hhpp": {
       "initialized": true,
@@ -111,7 +114,8 @@
       ],
       "active_live_id": null,
       "epoch": 3,
-      "pending_live_ids": []
+      "pending_live_ids": [],
+      "steam_image_ids": []
     },
     "static_panda_tl": {
       "initialized": true,
@@ -126,7 +130,8 @@
       ],
       "active_live_id": null,
       "epoch": 1,
-      "pending_live_ids": []
+      "pending_live_ids": [],
+      "steam_image_ids": []
     }
   }
 }
