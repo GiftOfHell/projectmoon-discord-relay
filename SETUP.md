@@ -38,7 +38,7 @@ cron-job.org триггерит Action─┘
 - `DISCORD_WEBHOOK_PROJMOON` ← ProjMoonStudio  
 - `DISCORD_WEBHOOK_HHPP` ← HHPP (`Ham_PangPang`)  
 - `DISCORD_WEBHOOK_LIMBUS` ← LimbusCompany_B (посты X как раньше)  
-- `DISCORD_WEBHOOK_LIMBUS_IMAGES` ← скрины из Steam news (EN), отдельный канал  
+- `DISCORD_WEBHOOK_LIMBUS_IMAGES` ← Steam news (EN) + вторничные арт-посты без ссылок  
 - `DISCORD_WEBHOOK_YOUTUBE` ← YouTube live + Static_Panda docs  
 
 Доп. серверы (опционально): те же имена с суффиксом `_2`, `_3`

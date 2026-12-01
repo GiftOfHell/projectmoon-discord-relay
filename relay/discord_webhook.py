@@ -128,28 +128,29 @@ def download_image_files(
     return out
 
 
-def send_steam_news_albums(
+def send_image_albums(
     webhook_url: str,
-    news: dict[str, Any],
     *,
-    username: str = "Limbus Steam News",
+    image_urls: list[str],
+    title: str,
+    source_url: str | None = None,
+    subtitle: str = "",
+    username: str = "Limbus Images",
     batch_size: int = 10,
 ) -> int:
     """
-    Download Steam EN images and post as Discord attachment albums.
+    Download images and post as Discord attachment albums.
     Batches of `batch_size` (Discord max 10), order preserved across messages.
     Returns number of Discord messages sent.
     """
-    image_urls = list(news.get("images") or [])
     if not image_urls:
         return 0
 
     files = download_image_files(image_urls)
     if not files:
-        raise RuntimeError("Failed to download any Steam news images")
+        raise RuntimeError("Failed to download any images for album upload")
 
-    title = str(news.get("title") or "Steam news")
-    news_url = str(news.get("url") or "")
+    title = (title or "Images")[:200]
     total = len(files)
     batch_size = max(1, min(int(batch_size), 10))
     batches = [files[i : i + batch_size] for i in range(0, total, batch_size)]
@@ -159,9 +160,10 @@ def send_steam_news_albums(
         end = start + len(batch) - 1
         if batch_index == 0:
             content = f"**{title}**"
-            if news_url:
-                content += f"\n{news_url}"
-            content += f"\nSteam news (EN) · {total} image(s)"
+            if source_url:
+                content += f"\n{source_url}"
+            meta = subtitle or f"{total} image(s)"
+            content += f"\n{meta}"
             if len(batches) > 1:
                 content += f" · part {batch_index + 1}/{len(batches)} ({start}–{end})"
         else:
@@ -177,6 +179,25 @@ def send_steam_news_albums(
         if batch_index + 1 < len(batches):
             time.sleep(0.7)
     return sent
+
+
+def send_steam_news_albums(
+    webhook_url: str,
+    news: dict[str, Any],
+    *,
+    username: str = "Limbus Steam News",
+    batch_size: int = 10,
+) -> int:
+    """Steam news helper around send_image_albums."""
+    return send_image_albums(
+        webhook_url,
+        image_urls=list(news.get("images") or []),
+        title=str(news.get("title") or "Steam news"),
+        source_url=str(news.get("url") or "") or None,
+        subtitle=f"Steam news (EN) · {len(list(news.get('images') or []))} image(s)",
+        username=username,
+        batch_size=batch_size,
+    )
 
 
 def tweet_embed(post: dict[str, Any], color: int) -> dict[str, Any]:
