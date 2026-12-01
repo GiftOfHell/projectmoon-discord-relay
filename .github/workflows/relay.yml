@@ -9,6 +9,10 @@ on:
         description: "Steam news URL → send EN screenshots to DISCORD_WEBHOOK_LIMBUS_IMAGES"
         required: false
         default: ""
+      test_tuesday_art:
+        description: "Limbus X status id → send Tuesday-art photos to DISCORD_WEBHOOK_LIMBUS_IMAGES"
+        required: false
+        default: ""
   repository_dispatch:
     types: [relay]
 
@@ -87,8 +91,11 @@ jobs:
           DISCORD_WEBHOOK_LIMBUS_IMAGES_9: ${{ secrets.DISCORD_WEBHOOK_LIMBUS_IMAGES_9 }}
           DISCORD_WEBHOOK_YOUTUBE_9: ${{ secrets.DISCORD_WEBHOOK_YOUTUBE_9 }}
           TEST_STEAM_IMAGES: ${{ inputs.test_steam_images || '' }}
+          TEST_TUESDAY_ART: ${{ inputs.test_tuesday_art || '' }}
         run: |
-          if [ -n "$TEST_STEAM_IMAGES" ]; then
+          if [ -n "$TEST_TUESDAY_ART" ]; then
+            python run.py --test-tuesday-art "$TEST_TUESDAY_ART"
+          elif [ -n "$TEST_STEAM_IMAGES" ]; then
             python run.py --test-steam-images "$TEST_STEAM_IMAGES"
           else
             python run.py

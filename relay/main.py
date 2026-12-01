@@ -347,6 +347,36 @@ def send_steam_images_test(url: str, *, config_path: Path, dry_run: bool = False
     return 0
 
 
+def send_tuesday_art_test(post_id: str, *, config_path: Path, dry_run: bool = False) -> int:
+    """Manual resend: fetch a Limbus X status and post photos to LIMBUS_IMAGES."""
+    from .http_util import fetch_json
+
+    load_dotenv(ROOT / ".env")
+    cfg = load_config(config_path)
+    state = StateStore(ROOT / cfg.get("state_path", "data/state.json"), int(cfg.get("max_seen_ids") or 200))
+    limbus = next((s for s in (cfg.get("sources") or []) if s.get("id") == "limbus"), None)
+    if not limbus:
+        raise RuntimeError("limbus source missing in config.json")
+
+    post_id = str(post_id).strip()
+    status, data, _ = fetch_json(
+        f"https://api.fxtwitter.com/LimbusCompany_B/status/{post_id}",
+        timeout=30.0,
+    )
+    if status != 200 or not isinstance(data, dict):
+        print(f"[tuesday-test] failed to fetch status {post_id}: HTTP {status}")
+        return 1
+    post = data.get("tweet") or data
+    if not isinstance(post, dict) or not post.get("id"):
+        print(f"[tuesday-test] bad payload for {post_id}")
+        return 1
+
+    n = maybe_send_tuesday_art_images(limbus, state, post, dry_run=dry_run, force=True)
+    state.save()
+    print(f"[tuesday-test] done sent={n}")
+    return 0 if n else 1
+
+
 def process_youtube_live(
     source: dict[str, Any],
     state: StateStore,
@@ -475,10 +505,22 @@ def main(argv: list[str] | None = None) -> int:
         metavar="URL",
         help="Fetch EN screenshots from a Steam news URL and send to DISCORD_WEBHOOK_LIMBUS_IMAGES",
     )
+    parser.add_argument(
+        "--test-tuesday-art",
+        default=None,
+        metavar="POST_ID",
+        help="Fetch a Limbus X status id and send photos to DISCORD_WEBHOOK_LIMBUS_IMAGES",
+    )
     args = parser.parse_args(argv)
     if args.test_steam_images:
         return send_steam_images_test(
             args.test_steam_images,
+            config_path=Path(args.config),
+            dry_run=args.dry_run,
+        )
+    if args.test_tuesday_art:
+        return send_tuesday_art_test(
+            args.test_tuesday_art,
             config_path=Path(args.config),
             dry_run=args.dry_run,
         )
