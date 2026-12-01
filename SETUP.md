@@ -37,7 +37,8 @@ cron-job.org триггерит Action─┘
 
 - `DISCORD_WEBHOOK_PROJMOON` ← ProjMoonStudio  
 - `DISCORD_WEBHOOK_HHPP` ← HHPP (`Ham_PangPang`)  
-- `DISCORD_WEBHOOK_LIMBUS` ← LimbusCompany_B  
+- `DISCORD_WEBHOOK_LIMBUS` ← LimbusCompany_B (посты X как раньше)  
+- `DISCORD_WEBHOOK_LIMBUS_IMAGES` ← скрины из Steam news (EN), отдельный канал  
 - `DISCORD_WEBHOOK_YOUTUBE` ← YouTube live + Static_Panda docs  
 
 Доп. серверы (опционально): те же имена с суффиксом `_2`, `_3`
@@ -74,7 +75,11 @@ python run.py
 python run.py --only limbus
 python run.py --only hhpp
 python run.py --only youtube_pm
+
+# Тест Steam screenshots → DISCORD_WEBHOOK_LIMBUS_IMAGES
+python run.py --test-steam-images "https://store.steampowered.com/news/app/1973530/view/667257305800116664"
 ```
+
 
 > Если с домашнего IP FxTwitter отвечает 404 — это бывает. На GitHub Actions (серверы в США) обычно работает. Локальный фейл X не значит, что на Actions будет плохо.
 
@@ -120,7 +125,8 @@ git push -u origin main
 |------|-------|
 | `DISCORD_WEBHOOK_PROJMOON` | URL webhook ProjMoon |
 | `DISCORD_WEBHOOK_HHPP` | URL webhook HHPP |
-| `DISCORD_WEBHOOK_LIMBUS` | URL webhook Limbus |
+| `DISCORD_WEBHOOK_LIMBUS` | URL webhook Limbus (X) |
+| `DISCORD_WEBHOOK_LIMBUS_IMAGES` | URL webhook Limbus Steam screenshots (optional) |
 | `DISCORD_WEBHOOK_YOUTUBE` | URL webhook YouTube / TL |
 
 Для доп. серверов добавь те же имена с `_2` … `_9`

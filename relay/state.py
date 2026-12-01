@@ -47,10 +47,12 @@ class StateStore:
                 "seen_ids": [],
                 "active_live_id": None,
                 "pending_live_ids": [],
+                "steam_image_ids": [],
                 "epoch": 1,
             }
         bucket = sources[source_id]
         bucket.setdefault("pending_live_ids", [])
+        bucket.setdefault("steam_image_ids", [])
         return bucket
 
     def is_initialized(self, source_id: str, epoch: int = 1) -> bool:
@@ -99,3 +101,19 @@ class StateStore:
             if len(merged) >= 20:
                 break
         self.source(source_id)["pending_live_ids"] = merged
+
+    def steam_image_ids(self, source_id: str) -> set[str]:
+        return set(self.source(source_id).get("steam_image_ids") or [])
+
+    def remember_steam_image_ids(self, source_id: str, ids: list[str]) -> None:
+        bucket = self.source(source_id)
+        merged: list[str] = []
+        seen: set[str] = set()
+        for item in list(ids) + list(bucket.get("steam_image_ids") or []):
+            if not item or item in seen:
+                continue
+            seen.add(item)
+            merged.append(item)
+            if len(merged) >= self.max_seen_ids:
+                break
+        bucket["steam_image_ids"] = merged

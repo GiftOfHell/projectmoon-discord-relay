@@ -25,6 +25,7 @@
       "type": "x",
       "handle": "LimbusCompany_B",
       "webhook_env": "DISCORD_WEBHOOK_LIMBUS",
+      "steam_images_webhook_env": "DISCORD_WEBHOOK_LIMBUS_IMAGES",
       "exclude_replies": true,
       "exclude_reposts": false,
       "color": 10038562

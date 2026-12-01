@@ -9,8 +9,14 @@ import traceback
 from pathlib import Path
 from typing import Any
 
-from .discord_webhook import send_webhook, tweet_embed, youtube_live_embed
+from .discord_webhook import (
+    send_webhook,
+    steam_news_image_embeds,
+    tweet_embed,
+    youtube_live_embed,
+)
 from .state import StateStore
+from .steam_news import extract_steam_news_links, fetch_images_from_steam_url, fetch_steam_news_images
 from .twitter import fetch_posts, filter_posts
 from .youtube import check_live
 
@@ -163,9 +169,97 @@ def process_x(source: dict[str, Any], cfg: dict[str, Any], state: StateStore, dr
         )
         if dry_run or delivered:
             sent += 1
+        maybe_send_steam_images(source, state, post, dry_run=dry_run)
 
     print(f"[{source_id}] sent {sent}/{len(new_posts)}")
     return sent
+
+
+def maybe_send_steam_images(
+    source: dict[str, Any],
+    state: StateStore,
+    post: dict[str, Any],
+    *,
+    dry_run: bool,
+    force: bool = False,
+) -> int:
+    """Optional Limbus overlay: Steam news EN screenshots → *_IMAGES webhook."""
+    images_env = str(source.get("steam_images_webhook_env") or "").strip()
+    if not images_env:
+        return 0
+
+    source_id = str(source.get("id") or "steam")
+    links = extract_steam_news_links(post)
+    if not links:
+        return 0
+
+    sent = 0
+    color = int(source.get("color") or 10038562)
+    for link in links:
+        ann_id = link["announcement_id"]
+        if not force and ann_id in state.steam_image_ids(source_id):
+            print(f"[{source_id}] steam images already sent for {ann_id}")
+            continue
+        try:
+            news = fetch_steam_news_images(
+                appid=link.get("appid") or "",
+                announcement_id=ann_id,
+                source_url=link.get("url"),
+            )
+        except Exception:
+            print(f"[{source_id}] steam images fetch failed for {ann_id}", file=sys.stderr)
+            traceback.print_exc()
+            continue
+        if not news or not news.get("images"):
+            print(f"[{source_id}] steam news has no images, skip ({ann_id})")
+            continue
+
+        embeds = steam_news_image_embeds(news, color)
+        print(
+            f"[{source_id}] steam images {ann_id}: "
+            f"{len(news['images'])} img(s) · {news.get('title')!r}"
+        )
+        # Claim before send to avoid double image spam on overlap.
+        state.remember_steam_image_ids(source_id, [ann_id])
+        state.save()
+        delivered = send_to_webhooks(
+            {"webhook_env": images_env},
+            source_id=f"{source_id}/steam_images",
+            embeds=embeds,
+            username="Limbus Steam News",
+            dry_run=dry_run,
+        )
+        if dry_run or delivered:
+            sent += 1
+    return sent
+
+
+def send_steam_images_test(url: str, *, config_path: Path, dry_run: bool = False) -> int:
+    """Manual test: fetch EN screenshots from a Steam news URL and post to LIMBUS_IMAGES."""
+    load_dotenv(ROOT / ".env")
+    cfg = load_config(config_path)
+    state = StateStore(ROOT / cfg.get("state_path", "data/state.json"), int(cfg.get("max_seen_ids") or 200))
+
+    limbus = next((s for s in (cfg.get("sources") or []) if s.get("id") == "limbus"), None)
+    if not limbus:
+        raise RuntimeError("limbus source missing in config.json")
+    images_env = str(limbus.get("steam_images_webhook_env") or "").strip()
+    if not images_env:
+        raise RuntimeError("limbus.steam_images_webhook_env is not configured")
+
+    news = fetch_images_from_steam_url(url)
+    if not news or not news.get("images"):
+        print(f"[steam-test] no images found for {url}")
+        return 1
+
+    print(f"[steam-test] {news.get('title')!r} · {len(news['images'])} image(s)")
+    for index, image_url in enumerate(news["images"], start=1):
+        print(f"  {index}. {image_url}")
+
+    fake_post = {"text": url, "id": f"steam-test-{news['announcement_id']}"}
+    maybe_send_steam_images(limbus, state, fake_post, dry_run=dry_run, force=True)
+    state.save()
+    return 0
 
 
 def process_youtube_live(
@@ -290,7 +384,19 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Run only one source id or handle (e.g. limbus)",
     )
+    parser.add_argument(
+        "--test-steam-images",
+        default=None,
+        metavar="URL",
+        help="Fetch EN screenshots from a Steam news URL and send to DISCORD_WEBHOOK_LIMBUS_IMAGES",
+    )
     args = parser.parse_args(argv)
+    if args.test_steam_images:
+        return send_steam_images_test(
+            args.test_steam_images,
+            config_path=Path(args.config),
+            dry_run=args.dry_run,
+        )
     return run(Path(args.config), dry_run=args.dry_run, only=args.only)
 
 

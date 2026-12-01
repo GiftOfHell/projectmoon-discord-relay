@@ -113,3 +113,34 @@ def youtube_live_embed(live: dict[str, Any], color: int) -> dict[str, Any]:
     if thumb:
         embed["image"] = {"url": thumb}
     return embed
+
+
+def steam_news_image_embeds(
+    news: dict[str, Any],
+    color: int,
+    *,
+    max_images: int = 10,
+) -> list[dict[str, Any]]:
+    """One Discord embed per image (order preserved, max 10 per message)."""
+    images = list(news.get("images") or [])[:max_images]
+    if not images:
+        return []
+    title = str(news.get("title") or "Steam news")[:256]
+    url = str(news.get("url") or "")
+    embeds: list[dict[str, Any]] = []
+    total = len(images)
+    for index, image_url in enumerate(images):
+        embed: dict[str, Any] = {
+            "color": color,
+            "image": {"url": image_url},
+        }
+        if index == 0:
+            embed["title"] = title
+            if url:
+                embed["url"] = url
+            embed["description"] = f"Steam news (EN) · {total} image(s)"
+            embed["footer"] = {"text": "Steam · English"}
+        else:
+            embed["footer"] = {"text": f"{index + 1}/{total}"}
+        embeds.append(embed)
+    return embeds
