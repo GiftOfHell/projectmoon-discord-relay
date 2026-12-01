@@ -56,7 +56,9 @@
       ],
       "active_live_id": null,
       "pending_live_ids": [],
-      "steam_image_ids": []
+      "steam_image_ids": [
+        "x:2127689161033617765"
+      ]
     },
     "projmoon": {
       "initialized": true,
