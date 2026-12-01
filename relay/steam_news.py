@@ -124,7 +124,7 @@ def fetch_steam_news_images(
                 title = api_title
             # Keep store/community announcement URL from the page when available.
 
-    images = _dedupe_preserve(images)[:10]
+    images = _dedupe_preserve(images)
     if not images:
         return None
 
@@ -207,9 +207,9 @@ def _fetch_community_images(appid: str, announcement_id: str) -> dict[str, Any] 
         if card:
             images = [m.group(1) for m in IMG_SRC_RE.finditer(card.group(1))]
         if not images:
-            # Fallback: first contiguous clan-image streak from HTML (less precise).
+            # Fallback: clan images from HTML (less precise; cap to avoid related cards).
             images = [m.group(1) for m in IMG_SRC_RE.finditer(html)]
-            images = _dedupe_preserve(images)[:10]
+            images = _dedupe_preserve(images)[:30]
 
         images = [_normalize_clan_url(u) for u in _dedupe_preserve(images)]
         if images:

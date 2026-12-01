@@ -77,8 +77,10 @@ python run.py --only hhpp
 python run.py --only youtube_pm
 
 # Тест Steam screenshots → DISCORD_WEBHOOK_LIMBUS_IMAGES
+# (EN album attachments, batches of 10, order preserved)
 python run.py --test-steam-images "https://store.steampowered.com/news/app/1973530/view/667257305800116664"
 ```
+
 
 
 > Если с домашнего IP FxTwitter отвечает 404 — это бывает. На GitHub Actions (серверы в США) обычно работает. Локальный фейл X не значит, что на Actions будет плохо.

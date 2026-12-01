@@ -71,3 +71,50 @@ def post_json(url: str, payload: dict[str, Any], **kwargs: Any) -> tuple[int, by
     headers = {"Content-Type": "application/json", **(kwargs.pop("headers", {}) or {})}
     status, body, _ = fetch(url, method="POST", data=data, headers=headers, **kwargs)
     return status, body
+
+
+def post_multipart(
+    url: str,
+    *,
+    payload: dict[str, Any],
+    files: list[tuple[str, str, bytes]],
+    timeout: float = 120.0,
+) -> tuple[int, bytes]:
+    """
+    POST multipart/form-data with payload_json + files[i].
+    files: list of (filename, content_type, raw_bytes), order preserved.
+    """
+    import uuid
+
+    boundary = "----PMRelay" + uuid.uuid4().hex
+    chunks: list[bytes] = []
+    chunks.append(
+        (
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="payload_json"\r\n'
+            f"Content-Type: application/json\r\n\r\n"
+            f"{json.dumps(payload, ensure_ascii=False)}\r\n"
+        ).encode("utf-8")
+    )
+    for index, (filename, content_type, raw) in enumerate(files):
+        safe_name = filename.replace('"', "_")
+        chunks.append(
+            (
+                f"--{boundary}\r\n"
+                f'Content-Disposition: form-data; name="files[{index}]"; '
+                f'filename="{safe_name}"\r\n'
+                f"Content-Type: {content_type}\r\n\r\n"
+            ).encode("utf-8")
+        )
+        chunks.append(raw)
+        chunks.append(b"\r\n")
+    chunks.append(f"--{boundary}--\r\n".encode("utf-8"))
+    body = b"".join(chunks)
+    status, resp, _ = fetch(
+        url,
+        method="POST",
+        data=body,
+        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+        timeout=timeout,
+    )
+    return status, resp

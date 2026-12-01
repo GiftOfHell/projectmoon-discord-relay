@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import json
+import mimetypes
 import time
 from typing import Any
+from urllib.parse import urlparse
 
-from .http_util import post_json
+from .http_util import fetch, post_json, post_multipart
 
 
 def send_webhook(
@@ -36,8 +39,6 @@ def send_webhook(
         if status == 429:
             wait = 2.0
             try:
-                import json
-
                 wait = float(json.loads(body.decode("utf-8")).get("retry_after", 2))
             except Exception:
                 pass
@@ -46,6 +47,136 @@ def send_webhook(
         last_error = RuntimeError(f"Discord webhook HTTP {status}: {body[:300]!r}")
         time.sleep(1.5 * (attempt + 1))
     raise last_error or RuntimeError("Discord webhook failed")
+
+
+def send_webhook_files(
+    webhook_url: str,
+    *,
+    files: list[tuple[str, str, bytes]],
+    content: str | None = None,
+    username: str | None = None,
+    avatar_url: str | None = None,
+    retries: int = 3,
+) -> None:
+    """Send one album message (max 10 files). Order of files is preserved."""
+    if not files:
+        raise ValueError("Discord webhook files payload is empty")
+    if len(files) > 10:
+        raise ValueError("Discord webhook allows at most 10 files per message")
+
+    payload: dict[str, Any] = {}
+    if content:
+        payload["content"] = content[:2000]
+    if username:
+        payload["username"] = username[:80]
+    if avatar_url:
+        payload["avatar_url"] = avatar_url
+    if not payload:
+        payload["content"] = ""
+
+    last_error: Exception | None = None
+    for attempt in range(retries):
+        status, body = post_multipart(
+            webhook_url,
+            payload=payload,
+            files=files,
+            timeout=120.0,
+        )
+        if status in (200, 204):
+            return
+        if status == 429:
+            wait = 2.0
+            try:
+                wait = float(json.loads(body.decode("utf-8")).get("retry_after", 2))
+            except Exception:
+                pass
+            time.sleep(min(max(wait, 1.0), 30.0))
+            continue
+        last_error = RuntimeError(f"Discord webhook files HTTP {status}: {body[:300]!r}")
+        time.sleep(1.5 * (attempt + 1))
+    raise last_error or RuntimeError("Discord webhook files failed")
+
+
+def download_image_files(
+    image_urls: list[str],
+    *,
+    max_bytes: int = 24 * 1024 * 1024,
+) -> list[tuple[str, str, bytes]]:
+    """Download images in order for Discord album upload. Skips oversized/failed."""
+    out: list[tuple[str, str, bytes]] = []
+    for index, image_url in enumerate(image_urls, start=1):
+        try:
+            status, body, _ = fetch(image_url, timeout=60.0)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[steam] download failed ({index}): {exc}")
+            continue
+        if status != 200 or not body:
+            print(f"[steam] download HTTP {status} ({index})")
+            continue
+        if len(body) > max_bytes:
+            print(f"[steam] skip oversized image ({index}): {len(body)} bytes")
+            continue
+        path = urlparse(image_url).path
+        ext = path.rsplit(".", 1)[-1].lower() if "." in path else "png"
+        if ext not in {"png", "jpg", "jpeg", "gif", "webp"}:
+            ext = "png"
+        content_type = mimetypes.types_map.get(f".{ext}", "application/octet-stream")
+        if ext == "jpg":
+            content_type = "image/jpeg"
+        filename = f"{index:02d}.{ext}"
+        out.append((filename, content_type, body))
+    return out
+
+
+def send_steam_news_albums(
+    webhook_url: str,
+    news: dict[str, Any],
+    *,
+    username: str = "Limbus Steam News",
+    batch_size: int = 10,
+) -> int:
+    """
+    Download Steam EN images and post as Discord attachment albums.
+    Batches of `batch_size` (Discord max 10), order preserved across messages.
+    Returns number of Discord messages sent.
+    """
+    image_urls = list(news.get("images") or [])
+    if not image_urls:
+        return 0
+
+    files = download_image_files(image_urls)
+    if not files:
+        raise RuntimeError("Failed to download any Steam news images")
+
+    title = str(news.get("title") or "Steam news")
+    news_url = str(news.get("url") or "")
+    total = len(files)
+    batch_size = max(1, min(int(batch_size), 10))
+    batches = [files[i : i + batch_size] for i in range(0, total, batch_size)]
+    sent = 0
+    for batch_index, batch in enumerate(batches):
+        start = batch_index * batch_size + 1
+        end = start + len(batch) - 1
+        if batch_index == 0:
+            content = f"**{title}**"
+            if news_url:
+                content += f"\n{news_url}"
+            content += f"\nSteam news (EN) · {total} image(s)"
+            if len(batches) > 1:
+                content += f" · part {batch_index + 1}/{len(batches)} ({start}–{end})"
+        else:
+            content = f"**{title}** · part {batch_index + 1}/{len(batches)} ({start}–{end})"
+        send_webhook_files(
+            webhook_url,
+            files=batch,
+            content=content,
+            username=username,
+        )
+        sent += 1
+        # Small gap between album messages to reduce 429s.
+        if batch_index + 1 < len(batches):
+            time.sleep(0.7)
+    return sent
 
 
 def tweet_embed(post: dict[str, Any], color: int) -> dict[str, Any]:
@@ -114,33 +245,3 @@ def youtube_live_embed(live: dict[str, Any], color: int) -> dict[str, Any]:
         embed["image"] = {"url": thumb}
     return embed
 
-
-def steam_news_image_embeds(
-    news: dict[str, Any],
-    color: int,
-    *,
-    max_images: int = 10,
-) -> list[dict[str, Any]]:
-    """One Discord embed per image (order preserved, max 10 per message)."""
-    images = list(news.get("images") or [])[:max_images]
-    if not images:
-        return []
-    title = str(news.get("title") or "Steam news")[:256]
-    url = str(news.get("url") or "")
-    embeds: list[dict[str, Any]] = []
-    total = len(images)
-    for index, image_url in enumerate(images):
-        embed: dict[str, Any] = {
-            "color": color,
-            "image": {"url": image_url},
-        }
-        if index == 0:
-            embed["title"] = title
-            if url:
-                embed["url"] = url
-            embed["description"] = f"Steam news (EN) · {total} image(s)"
-            embed["footer"] = {"text": "Steam · English"}
-        else:
-            embed["footer"] = {"text": f"{index + 1}/{total}"}
-        embeds.append(embed)
-    return embeds

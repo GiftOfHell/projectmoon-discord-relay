@@ -10,8 +10,8 @@ from pathlib import Path
 from typing import Any
 
 from .discord_webhook import (
+    send_steam_news_albums,
     send_webhook,
-    steam_news_image_embeds,
     tweet_embed,
     youtube_live_embed,
 )
@@ -194,7 +194,6 @@ def maybe_send_steam_images(
         return 0
 
     sent = 0
-    color = int(source.get("color") or 10038562)
     for link in links:
         ann_id = link["announcement_id"]
         if not force and ann_id in state.steam_image_ids(source_id):
@@ -214,7 +213,6 @@ def maybe_send_steam_images(
             print(f"[{source_id}] steam news has no images, skip ({ann_id})")
             continue
 
-        embeds = steam_news_image_embeds(news, color)
         print(
             f"[{source_id}] steam images {ann_id}: "
             f"{len(news['images'])} img(s) · {news.get('title')!r}"
@@ -222,14 +220,38 @@ def maybe_send_steam_images(
         # Claim before send to avoid double image spam on overlap.
         state.remember_steam_image_ids(source_id, [ann_id])
         state.save()
-        delivered = send_to_webhooks(
-            {"webhook_env": images_env},
-            source_id=f"{source_id}/steam_images",
-            embeds=embeds,
-            username="Limbus Steam News",
-            dry_run=dry_run,
-        )
-        if dry_run or delivered:
+
+        hooks = webhooks_for({"webhook_env": images_env})
+        if not hooks:
+            print(f"[{source_id}/steam_images] no webhooks configured, skip send")
+            continue
+        if dry_run:
+            names = ", ".join(name for name, _ in hooks)
+            print(f"[{source_id}/steam_images] dry-run album → {names}")
+            sent += 1
+            continue
+
+        delivered_hooks = 0
+        for name, hook_url in hooks:
+            try:
+                messages = send_steam_news_albums(
+                    hook_url,
+                    news,
+                    username="Limbus Steam News",
+                    batch_size=10,
+                )
+                print(
+                    f"[{source_id}/steam_images] {name}: "
+                    f"sent {messages} album message(s)"
+                )
+                delivered_hooks += 1
+            except Exception:
+                print(
+                    f"[{source_id}/steam_images] send failed via {name}",
+                    file=sys.stderr,
+                )
+                traceback.print_exc()
+        if delivered_hooks:
             sent += 1
     return sent
 
