@@ -161,7 +161,8 @@ def send_image_albums(
         if batch_index == 0:
             content = f"**{title}**"
             if source_url:
-                content += f"\n{source_url}"
+                # <> suppresses Discord link preview while keeping the URL clickable.
+                content += f"\n<{source_url}>"
             meta = subtitle or f"{total} image(s)"
             content += f"\n{meta}"
             if len(batches) > 1:
