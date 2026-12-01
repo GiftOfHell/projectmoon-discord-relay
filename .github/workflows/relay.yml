@@ -4,6 +4,11 @@ on:
   # Primary trigger: cron-job.org → workflow_dispatch every minute.
   # No schedule: doubles triggers and burns private-repo minutes.
   workflow_dispatch:
+    inputs:
+      test_steam_images:
+        description: "Steam news URL → send EN screenshots to DISCORD_WEBHOOK_LIMBUS_IMAGES"
+        required: false
+        default: ""
   repository_dispatch:
     types: [relay]
 
@@ -81,7 +86,13 @@ jobs:
           DISCORD_WEBHOOK_LIMBUS_9: ${{ secrets.DISCORD_WEBHOOK_LIMBUS_9 }}
           DISCORD_WEBHOOK_LIMBUS_IMAGES_9: ${{ secrets.DISCORD_WEBHOOK_LIMBUS_IMAGES_9 }}
           DISCORD_WEBHOOK_YOUTUBE_9: ${{ secrets.DISCORD_WEBHOOK_YOUTUBE_9 }}
-        run: python run.py
+          TEST_STEAM_IMAGES: ${{ inputs.test_steam_images || '' }}
+        run: |
+          if [ -n "$TEST_STEAM_IMAGES" ]; then
+            python run.py --test-steam-images "$TEST_STEAM_IMAGES"
+          else
+            python run.py
+          fi
 
       - name: Persist state
         if: always()
