@@ -3,14 +3,13 @@
     "youtube_pm": {
       "initialized": true,
       "seen_ids": [
+        "RBRmmlknut8",
         "5qwD52mPavY",
         "L4UMpV5eVfQ",
         "U-Z7UexqEJ4"
       ],
-      "active_live_id": null,
-      "pending_live_ids": [
-        "RBRmmlknut8"
-      ],
+      "active_live_id": "RBRmmlknut8",
+      "pending_live_ids": [],
       "steam_image_ids": []
     },
     "limbus": {
