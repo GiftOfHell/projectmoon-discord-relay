@@ -132,14 +132,13 @@ def send_image_albums(
     webhook_url: str,
     *,
     image_urls: list[str],
-    title: str,
     source_url: str | None = None,
-    subtitle: str = "",
     username: str = "Limbus Images",
     batch_size: int = 10,
 ) -> int:
     """
     Download images and post as Discord attachment albums.
+    Message body is only the source link (<> = no preview); no title/text.
     Batches of `batch_size` (Discord max 10), order preserved across messages.
     Returns number of Discord messages sent.
     """
@@ -150,29 +149,17 @@ def send_image_albums(
     if not files:
         raise RuntimeError("Failed to download any images for album upload")
 
-    title = (title or "Images")[:200]
-    total = len(files)
+    # <> suppresses Discord link preview while keeping the URL clickable.
+    content = f"<{source_url}>" if source_url else ""
     batch_size = max(1, min(int(batch_size), 10))
-    batches = [files[i : i + batch_size] for i in range(0, total, batch_size)]
+    batches = [files[i : i + batch_size] for i in range(0, len(files), batch_size)]
     sent = 0
     for batch_index, batch in enumerate(batches):
-        start = batch_index * batch_size + 1
-        end = start + len(batch) - 1
-        if batch_index == 0:
-            content = f"**{title}**"
-            if source_url:
-                # <> suppresses Discord link preview while keeping the URL clickable.
-                content += f"\n<{source_url}>"
-            meta = subtitle or f"{total} image(s)"
-            content += f"\n{meta}"
-            if len(batches) > 1:
-                content += f" · part {batch_index + 1}/{len(batches)} ({start}–{end})"
-        else:
-            content = f"**{title}** · part {batch_index + 1}/{len(batches)} ({start}–{end})"
         send_webhook_files(
             webhook_url,
             files=batch,
-            content=content,
+            # Link only on the first batch; later batches are photos only.
+            content=content if batch_index == 0 else "",
             username=username,
         )
         sent += 1
@@ -193,9 +180,7 @@ def send_steam_news_albums(
     return send_image_albums(
         webhook_url,
         image_urls=list(news.get("images") or []),
-        title=str(news.get("title") or "Steam news"),
         source_url=str(news.get("url") or "") or None,
-        subtitle=f"Steam news (EN) · {len(list(news.get('images') or []))} image(s)",
         username=username,
         batch_size=batch_size,
     )

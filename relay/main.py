@@ -182,9 +182,7 @@ def _send_album_to_images_hooks(
     source_id: str,
     images_env: str,
     image_urls: list[str],
-    title: str,
     source_url: str | None,
-    subtitle: str,
     username: str,
     dry_run: bool,
 ) -> int:
@@ -203,9 +201,7 @@ def _send_album_to_images_hooks(
             messages = send_image_albums(
                 hook_url,
                 image_urls=image_urls,
-                title=title,
                 source_url=source_url,
-                subtitle=subtitle,
                 username=username,
                 batch_size=10,
             )
@@ -225,7 +221,7 @@ def maybe_send_tuesday_art_images(
     dry_run: bool,
     force: bool = False,
 ) -> int:
-    """Limbus Tuesday art photos (no links) → same *_IMAGES webhook as Steam albums."""
+    """Limbus Tuesday art photos → same *_IMAGES webhook as Steam albums (photos + X link)."""
     images_env = str(source.get("steam_images_webhook_env") or "").strip()
     if not images_env:
         return 0
@@ -245,7 +241,6 @@ def maybe_send_tuesday_art_images(
     if not photos:
         return 0
 
-    title = (str(post.get("text") or "").strip() or "Limbus Tuesday art")[:120]
     print(f"[{source_id}] tuesday art {post_id}: {len(photos)} photo(s)")
     state.remember_steam_image_ids(source_id, [claim_id])
     state.save()
@@ -253,9 +248,7 @@ def maybe_send_tuesday_art_images(
         source_id=source_id,
         images_env=images_env,
         image_urls=photos,
-        title=title,
         source_url=str(post.get("url") or "") or None,
-        subtitle=f"Tuesday art · {len(photos)} image(s)",
         username="Limbus Tuesday Art",
         dry_run=dry_run,
     )
@@ -310,9 +303,7 @@ def maybe_send_steam_images(
             source_id=source_id,
             images_env=images_env,
             image_urls=list(news["images"]),
-            title=str(news.get("title") or "Steam news"),
             source_url=str(news.get("url") or "") or None,
-            subtitle=f"Steam news (EN) · {len(news['images'])} image(s)",
             username="Limbus Steam News",
             dry_run=dry_run,
         )
