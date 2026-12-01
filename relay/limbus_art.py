@@ -7,6 +7,17 @@ from typing import Any
 
 
 HTTP_URL_RE = re.compile(r"https?://", re.I)
+# Auto-inserted by X for photo/video attachments — must NOT block Tuesday art.
+TWITTER_MEDIA_URL_RE = re.compile(
+    r"https?://(?:"
+    r"t\.co/\w+"
+    r"|pic\.(?:twitter|x)\.com/\w+"
+    r"|(?:www\.)?(?:twitter|x)\.com/[^/\s]+/status/\d+/(?:photo|video)/\d+"
+    r"|pbs\.twimg\.com/\S+"
+    r"|video\.twimg\.com/\S+"
+    r")",
+    re.I,
+)
 KST = timezone(timedelta(hours=9))
 
 
@@ -37,7 +48,7 @@ def post_photo_urls(post: dict[str, Any]) -> list[str]:
     return out
 
 
-def post_text_blob(post: dict[str, Any]) -> str:
+def post_text_blob(post: dict[str, Any], *, include_media_facets: bool = True) -> str:
     parts = [str(post.get("text") or "")]
     card = post.get("card") or {}
     if isinstance(card, dict):
@@ -52,9 +63,12 @@ def post_text_blob(post: dict[str, Any]) -> str:
     if isinstance(raw, dict):
         parts.append(str(raw.get("text") or ""))
         for facet in raw.get("facets") or []:
-            if isinstance(facet, dict):
-                parts.append(str(facet.get("replacement") or ""))
-                parts.append(str(facet.get("original") or ""))
+            if not isinstance(facet, dict):
+                continue
+            if not include_media_facets and facet.get("type") == "media":
+                continue
+            parts.append(str(facet.get("replacement") or ""))
+            parts.append(str(facet.get("original") or ""))
     return "\n".join(parts)
 
 
@@ -77,8 +91,10 @@ def is_tuesday_kst(post: dict[str, Any]) -> bool:
 
 
 def has_http_links(post: dict[str, Any]) -> bool:
-    """True if tweet body/card contains any http(s) URL (including Steam)."""
-    return bool(HTTP_URL_RE.search(post_text_blob(post)))
+    """True if tweet has external http(s) links (Steam/YouTube/etc), not X media t.co."""
+    blob = post_text_blob(post, include_media_facets=False)
+    cleaned = TWITTER_MEDIA_URL_RE.sub(" ", blob)
+    return bool(HTTP_URL_RE.search(cleaned))
 
 
 def is_tuesday_photo_album_post(post: dict[str, Any]) -> bool:
