@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import html as html_lib
 import json
 import re
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlunparse
 
 from .http_util import fetch
 
@@ -14,22 +15,18 @@ STEAM_URL_RE = re.compile(
     r"|steamcommunity\.com/gid/\d+/announcements/detail/(\d+))",
     re.I,
 )
-IMG_SRC_RE = re.compile(
-    r'<img[^>]+src="(https://clan\.[^"]+/images/\d+/[a-f0-9]+\.(?:png|jpe?g|gif|webp))"',
-    re.I,
-)
 BBCODE_IMG_RE = re.compile(
     r"\[img\]\s*(\{STEAM_CLAN_(?:LOC_)?IMAGE\}/[^\s\[\]]+|https?://[^\s\[\]]+)\s*\[/img\]",
     re.I,
 )
-CARD_TEXT_RE = re.compile(
-    r'<div class="apphub_CardTextContent">(.*?)</div>',
-    re.I | re.S,
+# Store news hub embeds announcement_body as HTML-entity-encoded JSON.
+ANNOUNCEMENT_BODY_RE = re.compile(
+    r'"announcement_body"\s*:\s*\{.*?"gid"\s*:\s*"(\d+)".*?'
+    r'"headline"\s*:\s*"((?:\\.|[^"\\])*)".*?'
+    r'"body"\s*:\s*"((?:\\.|[^"\\])*)"',
+    re.S,
 )
-CARD_TITLE_RE = re.compile(
-    r'<div class="apphub_CardContentNewsTitle">(.*?)</div>',
-    re.I | re.S,
-)
+TITLE_TAG_RE = re.compile(r"<title>(.*?)</title>", re.I | re.S)
 
 CLAN_IMAGE_BASES = (
     "https://clan.akamai.steamstatic.com/images/",
@@ -86,43 +83,42 @@ def fetch_steam_news_images(
     source_url: str | None = None,
 ) -> dict[str, Any] | None:
     """
-    Fetch English Steam news images in document order.
+    Fetch English Steam news images for one announcement, in document order.
 
-    Primary: steamcommunity announcement page (?l=english) card body.
-    Fallback: ISteamNews GetNewsForApp BBCode (English feed).
-    Returns None when no images (caller should skip webhook).
+    Primary: store news page JSON (`announcement_body`) for the exact id.
+    Fallback: ISteamNews item with the same gid / exact title.
+    Returns None when the announcement has no images (caller skips webhook).
     """
-    title = None
-    images: list[str] = []
-    resolved_url = (
-        source_url
-        or (
-            f"https://store.steampowered.com/news/app/{appid}/view/{announcement_id}"
-            if appid
-            else f"https://steamcommunity.com/announcements/detail/{announcement_id}"
-        )
-    )
+    canonical = _canonical_announcement_url(appid, announcement_id, source_url)
 
-    community = _fetch_community_images(appid, announcement_id)
-    if community:
-        title = community.get("title") or title
-        images = list(community.get("images") or [])
-        if community.get("url"):
-            resolved_url = str(community["url"])
+    store = _fetch_store_announcement(appid, announcement_id)
+    title = store.get("title") if store else None
+    images = list(store.get("images") or []) if store else []
+
+    # Store page parsed: trust it. Text-only notices must not fall through to
+    # unrelated richly-illustrated news from the API/community feed.
+    if store is not None:
+        images = _dedupe_preserve(images)
+        if not images:
+            return None
+        return {
+            "title": title or "Steam news",
+            "url": canonical,
+            "images": images,
+            "appid": appid,
+            "announcement_id": announcement_id,
+        }
 
     if appid:
-        api_images, api_title, api_url = _fetch_news_api_images(
+        api_images, api_title, _ = _fetch_news_api_images(
             appid,
+            announcement_id=announcement_id,
             prefer_title=title,
-            prefer_images=images,
         )
         if api_images:
-            # Prefer API BBCode body when it lines up with the announcement page.
-            if not images or _is_prefix_match(api_images, images):
-                images = api_images
+            images = api_images
             if api_title:
                 title = api_title
-            # Keep store/community announcement URL from the page when available.
 
     images = _dedupe_preserve(images)
     if not images:
@@ -130,7 +126,7 @@ def fetch_steam_news_images(
 
     return {
         "title": title or "Steam news",
-        "url": resolved_url,
+        "url": canonical,
         "images": images,
         "appid": appid,
         "announcement_id": announcement_id,
@@ -164,68 +160,133 @@ def fetch_images_from_steam_url(url: str) -> dict[str, Any] | None:
     )
 
 
-def _fetch_community_images(appid: str, announcement_id: str) -> dict[str, Any] | None:
-    candidates = []
-    if appid:
-        candidates.append(
-            f"https://steamcommunity.com/app/{appid}/announcements/detail/{announcement_id}?l=english"
+def _canonical_announcement_url(
+    appid: str,
+    announcement_id: str,
+    source_url: str | None,
+) -> str:
+    """Stable announcement URL without language query (?l= breaks some clients)."""
+    if appid and announcement_id:
+        return f"https://store.steampowered.com/news/app/{appid}/view/{announcement_id}"
+    if source_url:
+        return _strip_query(source_url)
+    if announcement_id:
+        return f"https://steamcommunity.com/announcements/detail/{announcement_id}"
+    return _strip_query(source_url or "")
+
+
+def _strip_query(url: str) -> str:
+    if not url:
+        return url
+    parts = urlparse(url)
+    return urlunparse((parts.scheme, parts.netloc, parts.path, "", "", ""))
+
+
+def _fetch_store_announcement(appid: str, announcement_id: str) -> dict[str, Any] | None:
+    """
+    Parse the store news hub page for this exact announcement id.
+
+    Community /announcements/detail HTML is a multi-card feed and must not be
+    used: the first card is often an unrelated newer post with images.
+    Returns a dict (possibly images=[]) when the page is for this announcement,
+    or None when the page cannot be parsed.
+    """
+    if not appid or not announcement_id:
+        return None
+    url = f"https://store.steampowered.com/news/app/{appid}/view/{announcement_id}"
+    try:
+        status, body, _ = fetch(
+            url,
+            timeout=30.0,
+            headers={
+                "Accept": "text/html,application/xhtml+xml",
+                "Accept-Language": "en-US,en;q=0.9",
+                "Cookie": STEAM_COOKIE,
+            },
         )
-        candidates.append(
-            f"https://steamcommunity.com/games/{appid}/announcements/detail/{announcement_id}?l=english"
+    except Exception as exc:  # noqa: BLE001
+        print(f"[steam] store fetch failed {url}: {exc}")
+        return None
+    if status != 200 or not body:
+        return None
+
+    raw = body.decode("utf-8", errors="replace")
+    decoded = _decode_store_html(raw)
+    parsed = _parse_announcement_body(decoded)
+    if not parsed:
+        # Page may still be the right announcement (title only) without embed.
+        title = _title_from_html(decoded) or _title_from_html(raw)
+        if not title:
+            return None
+        return {"title": title, "images": [], "gid": None}
+
+    gid = str(parsed.get("gid") or "")
+    # Store view ids and announcement_body.gid sometimes differ by 1.
+    if gid and not _ids_compatible(announcement_id, gid):
+        print(
+            f"[steam] store page gid mismatch for {announcement_id}: got {gid}, ignore"
         )
-    candidates.append(
-        f"https://store.steampowered.com/news/app/{appid}/view/{announcement_id}?l=english"
-        if appid
-        else ""
-    )
-    candidates = [u for u in candidates if u]
+        return None
 
-    for url in candidates:
-        try:
-            status, body, final = fetch(
-                url,
-                timeout=30.0,
-                headers={
-                    "Accept": "text/html,application/xhtml+xml",
-                    "Accept-Language": "en-US,en;q=0.9",
-                    "Cookie": STEAM_COOKIE,
-                },
-            )
-        except Exception as exc:  # noqa: BLE001
-            print(f"[steam] fetch failed {url}: {exc}")
-            continue
-        if status != 200 or not body:
-            continue
-        html = body.decode("utf-8", errors="replace")
-        title = None
-        tm = CARD_TITLE_RE.search(html)
-        if tm:
-            title = re.sub(r"<[^>]+>", "", tm.group(1)).strip()
+    body_text = str(parsed.get("body") or "")
+    images = [_normalize_clan_url(u) for u in _bbcode_images(body_text)]
+    title = str(parsed.get("headline") or "").strip() or _title_from_html(decoded)
+    return {"title": title, "images": images, "gid": gid or None}
 
-        images: list[str] = []
-        card = CARD_TEXT_RE.search(html)
-        if card:
-            images = [m.group(1) for m in IMG_SRC_RE.finditer(card.group(1))]
-        if not images:
-            # Fallback: clan images from HTML (less precise; cap to avoid related cards).
-            images = [m.group(1) for m in IMG_SRC_RE.finditer(html)]
-            images = _dedupe_preserve(images)[:30]
 
-        images = [_normalize_clan_url(u) for u in _dedupe_preserve(images)]
-        if images:
-            return {"title": title, "images": images, "url": final or url}
-    return None
+def _decode_store_html(raw: str) -> str:
+    """Undo HTML entity encoding used inside Steam's embedded JSON."""
+    text = raw.replace("&quot;", '"').replace("\\/", "/")
+    text = html_lib.unescape(text)
+    if "&quot;" in text:
+        text = html_lib.unescape(text.replace("&quot;", '"'))
+    return text
+
+
+def _parse_announcement_body(decoded_html: str) -> dict[str, str] | None:
+    m = ANNOUNCEMENT_BODY_RE.search(decoded_html)
+    if not m:
+        return None
+    gid, headline, body = m.group(1), m.group(2), m.group(3)
+    try:
+        headline = bytes(headline, "utf-8").decode("unicode_escape")
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        body = bytes(body, "utf-8").decode("unicode_escape")
+    except Exception:  # noqa: BLE001
+        pass
+    return {"gid": gid, "headline": headline, "body": body}
+
+
+def _title_from_html(html: str) -> str | None:
+    tm = TITLE_TAG_RE.search(html)
+    if not tm:
+        return None
+    title = re.sub(r"<[^>]+>", "", tm.group(1)).strip()
+    title = re.sub(r"^Limbus Company\s*-\s*", "", title, flags=re.I)
+    title = re.sub(r"\s*-\s*Steam News(?: Hub)?\s*$", "", title, flags=re.I)
+    return title.strip() or None
+
+
+def _ids_compatible(requested: str, found: str) -> bool:
+    if requested == found:
+        return True
+    try:
+        return abs(int(requested) - int(found)) <= 1
+    except ValueError:
+        return False
 
 
 def _fetch_news_api_images(
     appid: str,
     *,
+    announcement_id: str | None = None,
     prefer_title: str | None = None,
-    prefer_images: list[str] | None = None,
 ) -> tuple[list[str], str | None, str | None]:
     url = (
         "https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/"
-        f"?appid={appid}&count=30&maxlength=0&format=json"
+        f"?appid={appid}&count=50&maxlength=0&format=json"
     )
     try:
         status, body, _ = fetch(
@@ -247,11 +308,10 @@ def _fetch_news_api_images(
     if not isinstance(items, list):
         return [], None, None
 
-    ranked: list[tuple[int, dict[str, Any]]] = []
     prefer_l = (prefer_title or "").strip().lower()
-    prefer_files = {
-        urlparse(u).path.rsplit("/", 1)[-1] for u in (prefer_images or []) if u
-    }
+    ann = str(announcement_id or "").strip()
+    best: dict[str, Any] | None = None
+    best_score = -1
     for item in items:
         if not isinstance(item, dict):
             continue
@@ -260,27 +320,23 @@ def _fetch_news_api_images(
         if not imgs:
             continue
         score = 0
+        gid = str(item.get("gid") or "")
         title = str(item.get("title") or "")
+        if ann and _ids_compatible(ann, gid):
+            score += 200
         if prefer_l and title.strip().lower() == prefer_l:
             score += 100
         elif prefer_l and prefer_l in title.strip().lower():
-            score += 50
-        img_files = [urlparse(u).path.rsplit("/", 1)[-1] for u in imgs]
-        if prefer_files:
-            overlap = sum(1 for f in img_files if f in prefer_files)
-            score += overlap * 10
-            if img_files and prefer_images and _is_prefix_match(imgs, prefer_images):
-                score += 80
-        score += min(len(imgs), 10)
-        ranked.append((score, item))
+            score += 40
+        if score > best_score:
+            best_score = score
+            best = item
 
-    if not ranked:
+    # Never pick "whatever has the most images" — that stole older screenshots
+    # for text-only notices when community HTML was a multi-card feed.
+    if not best or best_score < 100:
         return [], None, None
-    ranked.sort(key=lambda x: x[0], reverse=True)
-    best = ranked[0][1]
-    # Require a meaningful match when we already have page images/title.
-    if (prefer_title or prefer_images) and ranked[0][0] < 50:
-        return [], None, None
+
     imgs = _bbcode_images(str(best.get("contents") or ""))
     title = str(best.get("title") or "") or None
     news_url = str(best.get("url") or "") or None
@@ -297,7 +353,10 @@ def _bbcode_images(contents: str) -> list[str]:
 
 def _expand_bbcode_img(raw: str) -> str:
     raw = raw.replace("{STEAM_CLAN_IMAGE}/", CLAN_IMAGE_BASES[0])
-    raw = raw.replace("{STEAM_CLAN_LOC_IMAGE}/", "https://cdn.akamai.steamstatic.com/steamcommunity/public/images/clans/")
+    raw = raw.replace(
+        "{STEAM_CLAN_LOC_IMAGE}/",
+        "https://cdn.akamai.steamstatic.com/steamcommunity/public/images/clans/",
+    )
     if raw.startswith("//"):
         raw = "https:" + raw
     return raw
@@ -312,14 +371,6 @@ def _normalize_clan_url(url: str) -> str:
         count=1,
         flags=re.I,
     )
-
-
-def _is_prefix_match(prefix: list[str], full: list[str]) -> bool:
-    if not prefix:
-        return False
-    pref_files = [urlparse(u).path.rsplit("/", 1)[-1] for u in prefix]
-    full_files = [urlparse(u).path.rsplit("/", 1)[-1] for u in full]
-    return full_files[: len(pref_files)] == pref_files
 
 
 def _dedupe_preserve(items: list[str]) -> list[str]:
