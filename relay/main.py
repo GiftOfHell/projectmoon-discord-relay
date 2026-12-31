@@ -10,9 +10,13 @@ from pathlib import Path
 from typing import Any
 
 from .discord_webhook import (
+    download_image_files,
     send_image_albums,
     send_webhook,
+    send_webhook_files,
     tweet_embed,
+    tweet_embeds,
+    tweet_photo_urls,
     youtube_live_embed,
 )
 from .limbus_art import is_tuesday_photo_album_post, post_photo_urls
@@ -109,6 +113,67 @@ def send_to_webhooks(
     return delivered
 
 
+def send_tweet_to_webhooks(
+    source: dict[str, Any],
+    post: dict[str, Any],
+    *,
+    source_id: str,
+    color: int,
+    username: str | None = None,
+    avatar_url: str | None = None,
+    dry_run: bool = False,
+) -> int:
+    """Send a tweet embed plus every photo from the post."""
+    hooks = webhooks_for(source)
+    if not hooks:
+        print(f"[{source_id}] no webhooks configured, skip send")
+        return 0
+
+    photo_urls = tweet_photo_urls(post)
+    files = download_image_files(photo_urls[:10]) if photo_urls and not dry_run else []
+    if files and len(files) < len(photo_urls):
+        print(f"[{source_id}] downloaded {len(files)}/{len(photo_urls)} photo(s)")
+    if photo_urls and (files or dry_run):
+        embeds = [tweet_embed(post, color, include_preview=False)]
+        mode = f"{len(files) or len(photo_urls)} photo file(s)"
+    elif photo_urls:
+        embeds = tweet_embeds(post, color)
+        mode = f"{len(embeds)} gallery embed(s)"
+    else:
+        embeds = [tweet_embed(post, color)]
+        mode = "embed"
+
+    if dry_run:
+        names = ", ".join(name for name, _ in hooks)
+        print(f"[{source_id}] dry-run {mode} → {names}")
+        return 0
+
+    delivered = 0
+    for name, url in hooks:
+        try:
+            if files:
+                send_webhook_files(
+                    url,
+                    files=files,
+                    embeds=embeds,
+                    username=username,
+                    avatar_url=avatar_url,
+                )
+            else:
+                send_webhook(
+                    url,
+                    embeds=embeds,
+                    username=username,
+                    avatar_url=avatar_url,
+                )
+            delivered += 1
+        except Exception:
+            print(f"[{source_id}] send failed via {name}", file=sys.stderr)
+            traceback.print_exc()
+    print(f"[{source_id}] delivered to {delivered}/{len(hooks)} webhooks ({mode})")
+    return delivered
+
+
 def process_x(source: dict[str, Any], cfg: dict[str, Any], state: StateStore, dry_run: bool) -> int:
     handle = source["handle"]
     source_id = source["id"]
@@ -157,13 +222,17 @@ def process_x(source: dict[str, Any], cfg: dict[str, Any], state: StateStore, dr
 
     sent = 0
     for post in new_posts:
-        embed = tweet_embed(post, int(source.get("color") or 3447003))
-        print(f"[{source_id}] new post {post['id']}: {(post.get('text') or '')[:80]!r}")
+        photo_count = len(tweet_photo_urls(post))
+        print(
+            f"[{source_id}] new post {post['id']}: {(post.get('text') or '')[:80]!r}"
+            f" ({photo_count} photo(s))"
+        )
         # IDs already claimed above — missing webhooks / send errors must not unblock spam.
-        delivered = send_to_webhooks(
+        delivered = send_tweet_to_webhooks(
             source,
+            post,
             source_id=source_id,
-            embeds=[embed],
+            color=int(source.get("color") or 3447003),
             username=f"{(post.get('author') or {}).get('name') or handle}",
             avatar_url=(post.get("author") or {}).get("avatar_url"),
             dry_run=dry_run,
