@@ -10,6 +10,7 @@ from .http_util import fetch, fetch_json
 
 
 STATUS_ID_RE = re.compile(r"/status/(\d+)")
+RSS_IMG_SRC_RE = re.compile(r"""<img[^>]+src=["']([^"']+)["']""", re.I)
 
 
 def fetch_posts(
@@ -179,14 +180,9 @@ def _parse_rss(body: bytes, *, fallback_handle: str) -> list[dict[str, Any]]:
 
         # Rough HTML strip for description.
         text = re.sub(r"<[^>]+>", "", description).strip() or title
-        image_url = None
-        enclosure = item.find("enclosure")
-        if enclosure is not None and (enclosure.get("type") or "").startswith("image"):
-            image_url = enclosure.get("url")
-
-        media: dict[str, Any] = {}
-        if image_url:
-            media = {"photos": [{"type": "photo", "url": image_url}], "all": [{"type": "photo", "url": image_url}]}
+        photo_urls = _rss_photo_urls(item, description)
+        photos = [{"type": "photo", "url": url} for url in photo_urls]
+        media: dict[str, Any] = {"photos": photos, "all": list(photos)} if photos else {}
 
         posts.append(
             {
@@ -206,3 +202,29 @@ def _parse_rss(body: bytes, *, fallback_handle: str) -> list[dict[str, Any]]:
             }
         )
     return posts
+
+
+def _rss_photo_urls(item: ET.Element, description: str) -> list[str]:
+    """All photo URLs from an RSS item, in document order.
+
+    FxTwitter RSS keeps only the first image in <enclosure>, while the
+    description HTML lists every photo. Prefer the description list.
+    """
+    urls: list[str] = []
+    seen: set[str] = set()
+
+    def add(raw: str | None) -> None:
+        url = (raw or "").strip()
+        if not url or url in seen:
+            return
+        seen.add(url)
+        urls.append(url)
+
+    for match in RSS_IMG_SRC_RE.finditer(description or ""):
+        add(match.group(1))
+
+    enclosure = item.find("enclosure")
+    if enclosure is not None and (enclosure.get("type") or "").startswith("image"):
+        add(enclosure.get("url"))
+
+    return urls

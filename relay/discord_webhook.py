@@ -54,6 +54,7 @@ def send_webhook_files(
     *,
     files: list[tuple[str, str, bytes]],
     content: str | None = None,
+    embeds: list[dict[str, Any]] | None = None,
     username: str | None = None,
     avatar_url: str | None = None,
     retries: int = 3,
@@ -67,6 +68,8 @@ def send_webhook_files(
     payload: dict[str, Any] = {}
     if content:
         payload["content"] = content[:2000]
+    if embeds:
+        payload["embeds"] = embeds[:10]
     if username:
         payload["username"] = username[:80]
     if avatar_url:
@@ -108,13 +111,13 @@ def download_image_files(
         try:
             status, body, _ = fetch(image_url, timeout=60.0)
         except Exception as exc:  # noqa: BLE001
-            print(f"[steam] download failed ({index}): {exc}")
+            print(f"[media] download failed ({index}): {exc}")
             continue
         if status != 200 or not body:
-            print(f"[steam] download HTTP {status} ({index})")
+            print(f"[media] download HTTP {status} ({index})")
             continue
         if len(body) > max_bytes:
-            print(f"[steam] skip oversized image ({index}): {len(body)} bytes")
+            print(f"[media] skip oversized image ({index}): {len(body)} bytes")
             continue
         path = urlparse(image_url).path
         ext = path.rsplit(".", 1)[-1].lower() if "." in path else "png"
@@ -186,7 +189,40 @@ def send_steam_news_albums(
     )
 
 
-def tweet_embed(post: dict[str, Any], color: int) -> dict[str, Any]:
+def tweet_photo_urls(post: dict[str, Any]) -> list[str]:
+    """Ordered photo URLs from a tweet-like post."""
+    media = post.get("media") or {}
+    photos = media.get("photos") or []
+    out: list[str] = []
+    seen: set[str] = set()
+    for photo in photos:
+        if not isinstance(photo, dict):
+            continue
+        url = str(photo.get("url") or "").strip()
+        if not url or url in seen:
+            continue
+        seen.add(url)
+        out.append(url)
+    if out:
+        return out
+    for item in media.get("all") or []:
+        if not isinstance(item, dict) or item.get("type") not in {None, "photo"}:
+            continue
+        url = str(item.get("url") or "").strip()
+        if not url or url in seen:
+            continue
+        seen.add(url)
+        out.append(url)
+    return out
+
+
+def tweet_embed(
+    post: dict[str, Any],
+    color: int,
+    *,
+    image_url: str | None = None,
+    include_preview: bool = True,
+) -> dict[str, Any]:
     author = post.get("author") or {}
     name = author.get("name") or author.get("screen_name") or "X"
     handle = author.get("screen_name") or ""
@@ -212,28 +248,45 @@ def tweet_embed(post: dict[str, Any], color: int) -> dict[str, Any]:
     if avatar:
         embed["author"]["icon_url"] = avatar
 
-    media = post.get("media") or {}
-    image_url = None
-    photos = media.get("photos") or []
-    videos = media.get("videos") or []
-    mosaic = (media.get("mosaic") or {}).get("formats") or {}
-    if mosaic.get("jpeg"):
-        image_url = mosaic["jpeg"]
-    elif photos:
-        image_url = photos[0].get("url")
-    elif videos:
-        image_url = videos[0].get("thumbnail_url")
-    elif (media.get("all") or []):
-        first = media["all"][0]
-        image_url = first.get("thumbnail_url") or first.get("url")
-    if image_url:
-        embed["image"] = {"url": image_url}
+    preview = image_url
+    if include_preview and not preview:
+        photos = tweet_photo_urls(post)
+        media = post.get("media") or {}
+        videos = media.get("videos") or []
+        if photos:
+            preview = photos[0]
+        elif videos:
+            preview = videos[0].get("thumbnail_url")
+        elif (media.get("all") or []):
+            first = media["all"][0]
+            preview = first.get("thumbnail_url") or first.get("url")
+    if include_preview and preview:
+        embed["image"] = {"url": preview}
 
     if post.get("created_at"):
         # Discord expects ISO8601; FxTwitter uses "Fri Nov 20 ..." — leave as footer.
         embed["footer"] = {"text": f"X · {post['created_at']}"}
 
     return embed
+
+
+def tweet_embeds(post: dict[str, Any], color: int) -> list[dict[str, Any]]:
+    """
+    Webhook gallery: Discord merges embeds that share the same url and shows
+    each embed image. Used when photo files cannot be uploaded.
+    """
+    photos = tweet_photo_urls(post)
+    if not photos:
+        return [tweet_embed(post, color)]
+
+    url = post.get("url") or ""
+    embeds = [tweet_embed(post, color, image_url=photos[0])]
+    for photo_url in photos[1:10]:
+        extra: dict[str, Any] = {"image": {"url": photo_url}}
+        if url:
+            extra["url"] = url
+        embeds.append(extra)
+    return embeds
 
 
 def youtube_live_embed(live: dict[str, Any], color: int) -> dict[str, Any]:
