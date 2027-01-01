@@ -10,11 +10,8 @@ from pathlib import Path
 from typing import Any
 
 from .discord_webhook import (
-    download_image_files,
     send_image_albums,
     send_webhook,
-    send_webhook_files,
-    tweet_embed,
     tweet_embeds,
     tweet_photo_urls,
     youtube_live_embed,
@@ -123,25 +120,15 @@ def send_tweet_to_webhooks(
     avatar_url: str | None = None,
     dry_run: bool = False,
 ) -> int:
-    """Send a tweet embed plus every photo from the post."""
+    """Send a tweet embed with every photo inside the post."""
     hooks = webhooks_for(source)
     if not hooks:
         print(f"[{source_id}] no webhooks configured, skip send")
         return 0
 
-    photo_urls = tweet_photo_urls(post)
-    files = download_image_files(photo_urls[:10]) if photo_urls and not dry_run else []
-    if files and len(files) < len(photo_urls):
-        print(f"[{source_id}] downloaded {len(files)}/{len(photo_urls)} photo(s)")
-    if photo_urls and (files or dry_run):
-        embeds = [tweet_embed(post, color, include_preview=False)]
-        mode = f"{len(files) or len(photo_urls)} photo file(s)"
-    elif photo_urls:
-        embeds = tweet_embeds(post, color)
-        mode = f"{len(embeds)} gallery embed(s)"
-    else:
-        embeds = [tweet_embed(post, color)]
-        mode = "embed"
+    embeds = tweet_embeds(post, color)
+    photo_count = len(tweet_photo_urls(post))
+    mode = f"{photo_count} photo(s) in embed" if photo_count else "embed"
 
     if dry_run:
         names = ", ".join(name for name, _ in hooks)
@@ -151,21 +138,12 @@ def send_tweet_to_webhooks(
     delivered = 0
     for name, url in hooks:
         try:
-            if files:
-                send_webhook_files(
-                    url,
-                    files=files,
-                    embeds=embeds,
-                    username=username,
-                    avatar_url=avatar_url,
-                )
-            else:
-                send_webhook(
-                    url,
-                    embeds=embeds,
-                    username=username,
-                    avatar_url=avatar_url,
-                )
+            send_webhook(
+                url,
+                embeds=embeds,
+                username=username,
+                avatar_url=avatar_url,
+            )
             delivered += 1
         except Exception:
             print(f"[{source_id}] send failed via {name}", file=sys.stderr)
