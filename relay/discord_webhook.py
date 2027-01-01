@@ -273,7 +273,7 @@ def tweet_embed(
 def tweet_embeds(post: dict[str, Any], color: int) -> list[dict[str, Any]]:
     """
     Webhook gallery: Discord merges embeds that share the same url and shows
-    each embed image. Used when photo files cannot be uploaded.
+    every photo inside the same post.
     """
     photos = tweet_photo_urls(post)
     if not photos:
